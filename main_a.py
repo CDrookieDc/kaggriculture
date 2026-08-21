@@ -26,7 +26,7 @@ ANIMALS = {
     "SHEEP": {"cost": 500, "structure": "PASTURE"},
 }
 
-N_MELON = 12
+N_MELON = 8
 N_PASTURE = 9
 N_STRAW = 34
 STRAW_SHOPS = ("BRUNCH_SPOT", "ICE_CREAM_SHOP", "SMOOTHIE_SHOP", "FARMERS_MARKET")
@@ -142,9 +142,9 @@ def agent(obs):
                         yu = t.get("yield_units", 0)
                         if yu >= 4:
                             tile_ops[(x, y)] = (2, ["HARVEST"], None)
-                        elif not t.get("watered_today", False) and age in (10, 12, 14, 16):
+                        elif not t.get("watered_today", False) and age in (9, 11, 13, 15):
                             tile_ops[(x, y)] = (3, ["WATER"], None)
-                        elif age in (9, 11, 13, 15) and t.get("fertilized_until_day", -1) < day:
+                        elif 7 <= age <= 15 and t.get("fertilized_until_day", -1) < day:
                             tile_ops[(x, y)] = (4, ["FERTILIZE"], "fert")
                         elif not t.get("watered_today", False) and t.get("consecutive_unwatered", 0) >= 1:
                             tile_ops[(x, y)] = (4, ["WATER"], None)
@@ -200,7 +200,7 @@ def agent(obs):
     planted_today = sum(1 for row_ in tiles for t_ in row_
                         if isinstance(t_, dict) and t_.get("crop") == "STRAWBERRY"
                         and t_.get("planted_day") == day)
-    sbudget = min(seeds.get("STRAWBERRY", 0), max(0, 8 - planted_today))
+    sbudget = min(seeds.get("STRAWBERRY", 0), max(0, 12 - planted_today))
     if 3 <= day <= 14:
         # unlocked tiles first: locked-ring tiles plant once land arrives
         for (x, y) in sorted(straw_t, key=lambda t: (tiles[t[1]][t[0]] == "LOCKED", t[1], t[0])):
@@ -341,13 +341,20 @@ def agent(obs):
         if day < 28:
             cap = DAILY_SELL_CAP.get(item, 999)
             if item == "STRAWBERRY":
-                cap = 1 + 6 * straw_shops  # town absorbs ~6/shop/day; no shops -> trickle
+                cap = max(5, 6 * straw_shops + 2)
+                if prices.get("STRAWBERRY", 120) < 110:
+                    cap = max(4, cap // 2)  # town absorbs ~6/shop/day; no shops -> trickle
             n = min(n, cap - _sold_today.get(item, 0))
         if n > 0:
             mo_sells.append(["SELL", item, n])
 
     _sell("MELON", shed.get("MELON", 0))
-    _sell("FERTILIZER", shed.get("FERTILIZER", 0))
+    straw_fert_need = sum(1 for row_ in tiles for t_ in row_
+                          if isinstance(t_, dict) and t_.get("kind") == "PLANT"
+                          and t_.get("crop") == "STRAWBERRY"
+                          and 7 <= day - t_.get("planted_day", 0) <= 15
+                          and t_.get("fertilized_until_day", -1) < day)
+    _sell("FERTILIZER", max(0, shed.get("FERTILIZER", 0) - straw_fert_need))
     _sell("MILK", shed.get("MILK", 0))
     _sell("WOOL", shed.get("WOOL", 0))
     straw_shops = sum(1 for s in (obs.get("town") or {}).get("unlocked_shops", [])
@@ -358,7 +365,8 @@ def agent(obs):
     if day >= 28:
         _sell("WHEAT", shed.get("WHEAT", 0))
     else:
-        surplus = shed.get("WHEAT", 0) - (animals + 8)
+        keep_wheat = animals + (8 if day < 22 else 3)
+        surplus = shed.get("WHEAT", 0) - keep_wheat
         if surplus > 0:
             mo_sells.append(["SELL", "WHEAT", surplus])
 
@@ -373,12 +381,19 @@ def agent(obs):
         if need > 0:
             mo_buys.append(["BUY_PRODUCT", "WHEAT", need])
 
+    if 3 <= day <= 13:
+        planted = sum(1 for row_ in tiles for t_ in row_
+                      if isinstance(t_, dict) and t_.get("crop") == "STRAWBERRY")
+        need = min(12, N_STRAW - seeds.get("STRAWBERRY", 0) - planted)
+        if need > 0 and money >= need * 100 + 300:
+            mo_buys.append(["BUY_SEED", "STRAWBERRY", need])
+
     # initial animal buys: cow + 3 sheep on day 0, one extra sheep day 3-4
     buys = []
     cows_n = sum(1 for row_ in tiles for t_ in row_
                  if isinstance(t_, dict) and t_.get("animal") == "COW")
     if day == 0:
-        buys = ["COW", "SHEEP", "SHEEP"]
+        buys = ["COW", "SHEEP"]
     elif 2 <= day <= 18 and animals < N_PASTURE:
         buys = ["COW"] if cows_n < 6 else ["SHEEP"]
     room = len(pasture_empty) - shed.get("COW", 0) - shed.get("SHEEP", 0) \
@@ -396,13 +411,6 @@ def agent(obs):
         cnt = Counter(afford)
         for a, n in cnt.items():
             mo_buys.append(["BUY_ANIMAL", a, n])
-
-    if 3 <= day <= 13:
-        planted = sum(1 for row_ in tiles for t_ in row_
-                      if isinstance(t_, dict) and t_.get("crop") == "STRAWBERRY")
-        need = min(8, N_STRAW - seeds.get("STRAWBERRY", 0) - planted)
-        if need > 0 and money >= need * 100 + 300:
-            mo_buys.append(["BUY_SEED", "STRAWBERRY", need])
 
     if day == 0 or 9 <= day <= 11:
         need = N_MELON - seeds.get("MELON", 0)
