@@ -100,7 +100,6 @@ def agent(obs):
     n_units = len(units)
     melon_t, pasture_t, straw_t, shed_t = _zones(size)
     melon_window = day <= 2 or 9 <= day <= 12
-    straw_window = 4 <= day <= 7
 
     # per-day rate-limit bookkeeping (process state persists across turns)
     if _sold_today["day"] != day:
@@ -180,12 +179,6 @@ def agent(obs):
             if tiles[y][x] is None and mbudget > 0 and (x, y) not in tile_ops:
                 tile_ops[(x, y)] = (12, ["PLANT", "MELON"], None)
                 mbudget -= 1
-    sbudget = seeds.get("STRAWBERRY", 0)
-    if straw_window:
-        for (x, y) in sorted(straw_t):
-            if tiles[y][x] is None and sbudget > 0 and (x, y) not in tile_ops:
-                tile_ops[(x, y)] = (12, ["PLANT", "STRAWBERRY"], None)
-                sbudget -= 1
     wbudget = seeds.get("WHEAT", 0)
     if day <= 25:
         for y in range(size):
@@ -195,8 +188,6 @@ def agent(obs):
                 if tiles[y][x] is not None or (x, y) in tile_ops:
                     continue
                 if (x, y) in melon_t and melon_window:
-                    continue
-                if (x, y) in straw_t and straw_window:
                     continue
                 tile_ops[(x, y)] = (12, ["PLANT", "WHEAT"], None)
                 wbudget -= 1
@@ -234,10 +225,39 @@ def agent(obs):
             assigned[i] = [_step_toward(ux, uy, tx, ty)]
 
     owned = [[] for _ in range(n_units)]
+    all_jobs = sorted(tile_ops.items(), key=lambda kv: kv[1][0])
     for (x, y), (prio, op, need) in tile_ops.items():
         owner = _sector_owner(x, y, size, n_expected)
         if owner < n_units:
             owned[owner].append((prio, x, y, op, need))
+
+    claimed = set()
+
+    def _try_jobs(i, jobs, mark_claimed=True):
+        """Work the highest-priority actionable job; returns True if assigned."""
+        inv = inv_list[i]
+        ux, uy = units[i]
+        my_animal = next((a for a in ANIMALS if inv.get(a, 0) > 0), None)
+        for j in sorted(jobs, key=lambda j: (j[0], abs(ux - j[1]) + abs(uy - j[2]))):
+            if mark_claimed and (j[1], j[2]) in claimed:
+                continue
+            if j[4] == "wheat" and inv.get("WHEAT", 0) <= 0 and shed.get("WHEAT", 0) <= 0:
+                continue  # nothing to feed with; try the next job
+            if j[4] == "animal" and not my_animal and (shed.get("COW", 0) + shed.get("SHEEP", 0)) <= 0:
+                continue  # no animal to place; try the next job
+            prio, x, y, op, need = j
+            if mark_claimed:
+                claimed.add((x, y))
+            if need == "wheat" and inv.get("WHEAT", 0) <= 0:
+                feeds = sum(1 for k in jobs if k[4] == "wheat")
+                _shed_run(i, "WHEAT", min(shed.get("WHEAT", 0), feeds + 1, 12))
+            elif need == "animal" and not my_animal:
+                a = "COW" if shed.get("COW", 0) > 0 else "SHEEP"
+                _shed_run(i, a, 1)
+            else:
+                assigned[i] = list(op) if (ux, uy) == (x, y) else [_step_toward(ux, uy, x, y)]
+            return True
+        return False
 
     for i in range(n_units):
         inv = inv_list[i]
@@ -255,33 +275,19 @@ def agent(obs):
             assigned[i] = ["DROP"] if (ux, uy) == (tx, ty) else [_step_toward(ux, uy, tx, ty)]
             continue
 
-        my = owned[i] if i < len(owned) else []
-        if not my:
-            if pasture_empty and shed.get("COW", 0) + shed.get("SHEEP", 0) > 0 and day <= 8:
-                a = "COW" if shed.get("COW", 0) > 0 else "SHEEP"
-                _shed_run(i, a, 1)
+        if _try_jobs(i, owned[i] if i < len(owned) else []):
             continue
-        my.sort(key=lambda j: (j[0], abs(ux - j[1]) + abs(uy - j[2])))
-        picked = None
-        for j in my:
-            if j[4] == "wheat" and inv.get("WHEAT", 0) <= 0 and shed.get("WHEAT", 0) <= 0:
-                continue  # nothing to feed with; try the next job
-            if j[4] == "animal" and not my_animal and (shed.get("COW", 0) + shed.get("SHEEP", 0)) <= 0:
-                continue  # no animal to place; try the next job
-            picked = j
-            break
-        if picked is None:
-            continue
-        prio, x, y, op, need = picked
-        if need == "wheat" and inv.get("WHEAT", 0) <= 0:
-            feeds = sum(1 for j in my if j[4] == "wheat")
-            _shed_run(i, "WHEAT", min(shed.get("WHEAT", 0), feeds + 1, 12))
-            continue
-        if need == "animal" and not my_animal:
+        if pasture_empty and shed.get("COW", 0) + shed.get("SHEEP", 0) > 0 and day <= 8:
             a = "COW" if shed.get("COW", 0) > 0 else "SHEEP"
             _shed_run(i, a, 1)
             continue
-        assigned[i] = list(op) if (ux, uy) == (x, y) else [_step_toward(ux, uy, x, y)]
+
+    # job stealing: idle units help with any unclaimed pending work (with only
+    # the NW quadrant unlocked most sectors are dead, so owners alone starve)
+    steal_jobs = [(p, x, y, op, need) for (x, y), (p, op, need) in all_jobs]
+    for i in range(n_units):
+        if assigned[i] is None:
+            _try_jobs(i, steal_jobs)
 
     farmer_op = assigned[0] if assigned[0] is not None else ["PASS"]
     hand_ops = [assigned[i] if assigned[i] is not None else ["PASS"] for i in range(1, n_units)]
@@ -328,12 +334,12 @@ def agent(obs):
     buys = []
     if day == 0:
         buys = ["COW", "SHEEP"]
-    elif 3 <= day <= 6 and animals < N_PASTURE:
+    elif 3 <= day <= 12 and animals < N_PASTURE:
         buys = ["SHEEP"]
     room = len(pasture_empty) - shed.get("COW", 0) - shed.get("SHEEP", 0) \
         - sum(inv_list[i].get(a, 0) for i in range(n_units) for a in ANIMALS)
     afford = []
-    reserve = 1500 if day == 0 else 2500
+    reserve = 1500 if day == 0 else 700
     for a in buys:
         if room <= 0:
             break
@@ -350,13 +356,6 @@ def agent(obs):
         need = N_MELON - seeds.get("MELON", 0)
         if need > 0 and money >= need * 80 + 200:
             mo_buys.append(["BUY_SEED", "MELON", need])
-
-    if 3 <= day <= 7:
-        # buy in two batches to smooth cash
-        batch = N_STRAWBERRY // 2 if day <= 5 else N_STRAWBERRY
-        need = min(batch, N_STRAWBERRY) - seeds.get("STRAWBERRY", 0)
-        if need > 0 and money >= need * 100 + 800:
-            mo_buys.append(["BUY_SEED", "STRAWBERRY", need])
 
     if 2 <= day <= 22 and nq < 4:
         cost = [1000, 2000, 4000][nq - 1]
