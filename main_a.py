@@ -28,7 +28,7 @@ ANIMALS = {
 
 N_MELON = 12
 N_PASTURE = 9
-N_STRAW = 32
+N_STRAW = 34
 STRAW_SHOPS = ("BRUNCH_SPOT", "ICE_CREAM_SHOP", "SMOOTHIE_SHOP", "FARMERS_MARKET")
 N_STRAWBERRY = 24
 # premium goods are sold at most this many units per day so town drain keeps
@@ -201,8 +201,9 @@ def agent(obs):
                         if isinstance(t_, dict) and t_.get("crop") == "STRAWBERRY"
                         and t_.get("planted_day") == day)
     sbudget = min(seeds.get("STRAWBERRY", 0), max(0, 8 - planted_today))
-    if 3 <= day <= 13:
-        for (x, y) in sorted(straw_t):
+    if 3 <= day <= 14:
+        # unlocked tiles first: locked-ring tiles plant once land arrives
+        for (x, y) in sorted(straw_t, key=lambda t: (tiles[t[1]][t[0]] == "LOCKED", t[1], t[0])):
             if tiles[y][x] is None and sbudget > 0 and (x, y) not in tile_ops:
                 tile_ops[(x, y)] = (11, ["PLANT", "STRAWBERRY"], None)
                 sbudget -= 1
@@ -216,7 +217,7 @@ def agent(obs):
                     continue
                 if (x, y) in melon_t and melon_window:
                     continue
-                if (x, y) in straw_t and 3 <= day <= 13:
+                if (x, y) in straw_t and 3 <= day <= 14:
                     continue
                 tile_ops[(x, y)] = (12, ["PLANT", "WHEAT"], None)
                 wbudget -= 1
@@ -378,12 +379,12 @@ def agent(obs):
                  if isinstance(t_, dict) and t_.get("animal") == "COW")
     if day == 0:
         buys = ["COW", "SHEEP", "SHEEP"]
-    elif 2 <= day <= 12 and animals < N_PASTURE:
+    elif 2 <= day <= 18 and animals < N_PASTURE:
         buys = ["COW"] if cows_n < 6 else ["SHEEP"]
     room = len(pasture_empty) - shed.get("COW", 0) - shed.get("SHEEP", 0) \
         - sum(inv_list[i].get(a, 0) for i in range(n_units) for a in ANIMALS)
     afford = []
-    reserve = 1300 if day == 0 else 500
+    reserve = 1300 if day == 0 else 400
     for a in buys:
         if room <= 0:
             break
@@ -396,7 +397,7 @@ def agent(obs):
         for a, n in cnt.items():
             mo_buys.append(["BUY_ANIMAL", a, n])
 
-    if 3 <= day <= 12:
+    if 3 <= day <= 13:
         planted = sum(1 for row_ in tiles for t_ in row_
                       if isinstance(t_, dict) and t_.get("crop") == "STRAWBERRY")
         need = min(8, N_STRAW - seeds.get("STRAWBERRY", 0) - planted)

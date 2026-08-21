@@ -1,7 +1,7 @@
 from collections import Counter
 from kaggle_environments import make
 env = make("kaggriculture", configuration={"episodeSteps": 720, "seed": 42}, debug=True)
-env.run(["main.py", "starter"])
+env.run(["main_a.py", "starter"])
 sold = Counter()
 for st in env.steps:
     a = st[0].action
