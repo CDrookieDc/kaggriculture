@@ -34,7 +34,7 @@ STRAW_SHOPS = ("BRUNCH_SPOT", "ICE_CREAM_SHOP", "SMOOTHIE_SHOP", "FARMERS_MARKET
 N_STRAWBERRY = 24
 # premium goods are sold at most this many units per day so town drain keeps
 # the price near base (the curves are steep on the glut side)
-DAILY_SELL_CAP = {"MILK": 12, "WOOL": 8, "STRAWBERRY": 14, "EGG": 20}
+DAILY_SELL_CAP = {"MILK": 12, "WOOL": 12, "STRAWBERRY": 20, "EGG": 25}
 
 _ZONES = {}
 _sold_today = {"day": -1}
@@ -184,7 +184,7 @@ def agent(obs):
                         elif t.get("yield_units", 0) >= 3:
                             op, prio, need = ["HARVEST"], 3, None
                         elif not t.get("cared_today", False) and day <= 27:
-                            op, prio, need = ["CARE"], 7, None
+                            op, prio, need = ["CARE"], 4, None
                         elif t.get("yield_units", 0) >= 2:
                             op, prio, need = ["HARVEST"], 9, None
                         else:
@@ -289,7 +289,7 @@ def agent(obs):
                     assigned[i] = list(op) if (ux, uy) == (x, y) else [_step_toward(ux, uy, x, y)]
                     return True
                 if shed.get("FERTILIZER", 0) > 0:
-                    _shed_run(i, "FERTILIZER", min(shed.get("FERTILIZER", 0), 8))
+                    _shed_run(i, "FERTILIZER", min(shed.get("FERTILIZER", 0), 12))
                     return True
                 continue
             if need == "wheat" and inv.get("WHEAT", 0) <= 0:
@@ -314,7 +314,7 @@ def agent(obs):
             assigned[i] = ["PLACE", my_animal] if (ux, uy) == (tx, ty) else [_step_toward(ux, uy, tx, ty)]
             continue
         goods = sum(v for k, v in inv.items() if k != "WHEAT")
-        if goods >= 8 or (day >= 28 and sum(inv.values()) > 0):
+        if goods >= 12 or (day >= 28 and sum(inv.values()) > 0):
             tx, ty = min(shed_t, key=lambda t: abs(t[0] - ux) + abs(t[1] - uy))
             assigned[i] = ["DROP"] if (ux, uy) == (tx, ty) else [_step_toward(ux, uy, tx, ty)]
             continue
@@ -390,7 +390,7 @@ def agent(obs):
         planted = sum(1 for row_ in tiles for t_ in row_
                       if isinstance(t_, dict) and t_.get("crop") == "STRAWBERRY")
         need = min(12, N_STRAW - seeds.get("STRAWBERRY", 0) - planted)
-        if need > 0 and money >= need * 100 + 900:  # animals first
+        if need > 0 and money >= need * 100 + 400:  # seeds ASAP: each day earlier = extra selling days
             mo_buys.append(["BUY_SEED", "STRAWBERRY", need])
 
     # initial animal buys: cow + 3 sheep on day 0, one extra sheep day 3-4
