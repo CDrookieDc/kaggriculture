@@ -26,9 +26,10 @@ ANIMALS = {
     "SHEEP": {"cost": 500, "structure": "PASTURE"},
 }
 
-N_MELON = 8
-N_PASTURE = 9
-N_STRAW = 34
+N_MELON = 12
+N_PASTURE = 12
+N_STRAW = 24
+TARGET_COWS = 9
 STRAW_SHOPS = ("BRUNCH_SPOT", "ICE_CREAM_SHOP", "SMOOTHIE_SHOP", "FARMERS_MARKET")
 N_STRAWBERRY = 24
 # premium goods are sold at most this many units per day so town drain keeps
@@ -47,7 +48,11 @@ def _zones(size):
         key = lambda t: (abs(t[0] - cx) + abs(t[1] - cy), t[1], t[0])
         nw = sorted([(x, y) for y in range(h) for x in range(h)], key=key)
         melon = set(nw[:N_MELON])
-        pasture = set(nw[N_MELON:N_MELON + N_PASTURE])
+        pasture = set(nw[N_MELON:N_MELON + 9])
+        extra = sorted([t for t in ((x, y) for y in range(size) for x in range(size))
+                        if t not in melon and t not in pasture],
+                       key=lambda t: (abs(t[0] - cx) + abs(t[1] - cy), t[1], t[0]))[:N_PASTURE - 9]
+        pasture = set(list(pasture) + extra)
         used0 = melon | pasture
         ring = sorted(((x, y) for y in range(size) for x in range(size)
                        if (x, y) not in used0), key=key)
@@ -385,7 +390,7 @@ def agent(obs):
         planted = sum(1 for row_ in tiles for t_ in row_
                       if isinstance(t_, dict) and t_.get("crop") == "STRAWBERRY")
         need = min(12, N_STRAW - seeds.get("STRAWBERRY", 0) - planted)
-        if need > 0 and money >= need * 100 + 300:
+        if need > 0 and money >= need * 100 + 900:  # animals first
             mo_buys.append(["BUY_SEED", "STRAWBERRY", need])
 
     # initial animal buys: cow + 3 sheep on day 0, one extra sheep day 3-4
@@ -394,8 +399,8 @@ def agent(obs):
                  if isinstance(t_, dict) and t_.get("animal") == "COW")
     if day == 0:
         buys = ["COW", "SHEEP"]
-    elif 2 <= day <= 18 and animals < N_PASTURE:
-        buys = ["COW"] if cows_n < 6 else ["SHEEP"]
+    elif 1 <= day <= 16 and animals < N_PASTURE:
+        buys = ["COW"] if cows_n < TARGET_COWS else ["SHEEP"]
     room = len(pasture_empty) - shed.get("COW", 0) - shed.get("SHEEP", 0) \
         - sum(inv_list[i].get(a, 0) for i in range(n_units) for a in ANIMALS)
     afford = []
